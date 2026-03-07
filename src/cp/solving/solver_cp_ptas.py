@@ -31,7 +31,9 @@ print('Upper level discretized BDMHST information:')
 print('\tNumber of nodes =', d_n)
 print('\tHop depth =', hop_depth if hop_depth > 0 else 'no limit')
 
-d_bdmhst = solve_bdmhst(d_names, d_space, d_degrees, MAX_TIME, 0, d_UB, hop_depth, True, 'Freeze-Tag Problem', 0, d_sol_edges)
+d_source_radius = radius(source, d_space)
+print('d_source_radius', d_source_radius, 'd_UB', d_UB)
+d_bdmhst = solve_bdmhst(d_names, d_space, d_degrees, MAX_TIME, d_source_radius, d_UB, hop_depth, True, 'Freeze-Tag Problem', 0, d_sol_edges)
 
 if d_bdmhst.status != cp_model.FEASIBLE and d_bdmhst.status != cp_model.OPTIMAL:
     exit('Could not find any solution to the upper level discretization!')

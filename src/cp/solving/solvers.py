@@ -59,7 +59,7 @@ def solve_bdmhst(names, dist, degrees, max_time, lb=0, ub=float('inf'), hop_dept
     # Creates a solver and solves the model:
     model.Minimize(depth)
     solver = cp_model.CpSolver()
-    solver.parameters.num_search_workers = 8
+    solver.parameters.num_search_workers = 16
     solver.parameters.max_time_in_seconds = max_time
     solver.parameters.log_search_progress = log
     solver.parameters.name = name
@@ -148,30 +148,36 @@ class Solution():
         self.node_colors = node_colors
 
 
-def get_solution(space, bdmhst):
-    print('Full FTP solution:')
+def get_solution(space, bdmhst, log=True, radius=0, index=None):
+    if log: print('Full FTP solution:')
     depth = bdmhst.solver.Value(bdmhst.depth)
-    print(f'  solution makespan: {DELTA * depth:.2f}')
+    if log: print(f'  solution makespan: {DELTA * depth:.2f}')
     lb = bdmhst.solver.BestObjectiveBound()
-    print(f'  gap: {100 * (depth - lb) / lb:.2f}%')
-    print(f'  greedy gap: {100 * (bdmhst.UB - lb) / lb:.2f}%')
-    print(f'  d_v: (', end='')
+    if log: print(f'  gap: {100 * (depth - lb) / lb:.2f}%')
+    if log: print(f'  greedy gap: {100 * (bdmhst.UB - lb) / lb:.2f}%')
+    if log: print(f'  d_v: (', end='')
     for v in range(space.n - 1):
         depth_v = bdmhst.solver.Value(bdmhst.d_v[v])
-        print(f'{DELTA * depth_v:.2f}', end=', ')
-    print(f'{DELTA * bdmhst.solver.Value(bdmhst.d_v[-1])})')
+        if log: print(f'{DELTA * depth_v:.2f}', end=', ')
+    if log: print(f'{DELTA * bdmhst.solver.Value(bdmhst.d_v[-1])})')
 
-    print('  edges: ', end='')
+    if log: print('  edges: ', end='')
     sol_edges = []
     for u in range(space.n):
         for v in range(1, space.n):
             if u == v: continue
             if bdmhst.solver.Value(bdmhst.x_e[u][v]):
-                print(f'{u}-{v}; ', end='')
+                if log: print(f'{u}-{v}; ', end='')
                 sol_edges.append((u, v))
     tree = nx.DiGraph(sol_edges)
     hop_depth = calc_depth(bdmhst.source, tree)
-    print(f'\n  hop depth: {hop_depth}')
+    if log: print(f'\n  hop depth: {hop_depth}')
+
+    makespan = DELTA * depth
+    worked = makespan <= radius + 2
+    if not log:
+        if space.n <= 10 or not worked:
+            print(f'{index} - makespan: {DELTA * depth}; radius: {radius}; {"✓" if worked else "✗"}')
 
     node_colors = []
     for v in tree.nodes:
@@ -180,4 +186,4 @@ def get_solution(space, bdmhst):
         else:
             node_colors.append('cyan' if bdmhst.solver.Value(bdmhst.d_v[v]) == depth else 'black')
 
-    return Solution(tree, node_colors)
+    return Solution(tree, node_colors), worked

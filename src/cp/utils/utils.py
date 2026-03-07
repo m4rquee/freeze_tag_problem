@@ -112,49 +112,60 @@ def max_cluster_radius(space, centers_names, cluster_map):
 
 
 def greedy_solution(source, space):
-    # todo: optimize this function
-    if space.n <= 1: return [], 0
+    if space.n <= 1:
+        return [], 0
 
-    # Connect the source to the closest node:
-    min_target = None
-    min_arc_weight = float('inf')
-    for v in range(space.n):
-        if v == source: continue
-        aux = space(source, v)
-        if aux < min_arc_weight:
-            min_target = v
-            min_arc_weight = aux
-    node_activation = {source: 0, min_target: min_arc_weight}
+    # Convert the space function to a distance matrix for faster lookups
+    dist_matrix = np.array([[space(i, j) for j in range(space.n)] for i in range(space.n)])
+
+    # Initialize variables
+    node_activation = np.full(space.n, float('inf'))
+    node_activation[source] = 0
+
+    min_target = np.argmin([dist_matrix[source, v] if v != source else float('inf') for v in range(space.n)])
+    min_arc_weight = dist_matrix[source, min_target]
+    node_activation[min_target] = min_arc_weight
+
     sol_edges = [(source, min_target)]
     makespan = min_arc_weight
 
-    # Init the degree map (-1 are not yet border nodes and -2 saturated nodes):
-    degree = {v: -1 for v in range(space.n)}
+    # Init the degree map (-1 are not yet border nodes and -2 saturated nodes)
+    degree = -np.ones(space.n, dtype=int)
     degree[source] = -2
     degree[min_target] = 0
 
     border = [min_target]
+
     while len(sol_edges) < space.n - 1:
-        min_arc = (None, None)
         min_makespan = float('inf')
+        min_arc = None
+
         for u in border:
-            for v in range(space.n):
-                if v == source or v == u: continue
-                if degree[v] == -1:  # not yet added
-                    aux = node_activation[u] + space(u, v)
-                    if aux < min_makespan:
-                        min_arc = (u, v)
-                        min_makespan = aux
+            candidates = [
+                (u, v, node_activation[u] + dist_matrix[u, v])
+                for v in range(space.n)
+                if degree[v] == -1 and v != source
+            ]
+
+            if candidates:
+                u, v, aux = min(candidates, key=lambda x: x[2])
+                if aux < min_makespan:
+                    min_arc = (u, v)
+                    min_makespan = aux
+
         u, v = min_arc
         sol_edges.append((u, v))
         node_activation[v] = min_makespan
         makespan = max(makespan, min_makespan)
+
         degree[u] += 1
         if degree[u] == 3 - (u != source):
             border.remove(u)
+
         degree[v] = 0
         border.append(v)
-    return sol_edges, makespan
+
+    return sol_edges, int(makespan)
 
 
 def normalize(coords, eps):

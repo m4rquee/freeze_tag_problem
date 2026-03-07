@@ -1,0 +1,8 @@
+
+Gurobi 12.0.0 (linux64, gurobi_cl) logging started Thu Jun 26 20:36:29 2025
+
+Set parameter Username
+Set parameter LicenseID to value 2615956
+Set parameter LogFile to value "gurobi.log"
+Using license file /home/m4rquee/gurobi.lic
+Academic license - for non-commercial use only - expires 2026-01-28

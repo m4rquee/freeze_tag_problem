@@ -139,7 +139,7 @@ void Problem_Instance::clojure() {
 
 void Problem_Instance::view_solution(double LB, double UB, const string &msg, bool only_active_edges) {
     DigraphAttributes GA(g, vname, px, py);
-    GA.SetDefaultDNodeAttrib("color=gray style=filled shape=circle fixedsize=true");
+    GA.SetDefaultDNodeAttrib("color=gray style=filled shape=circle width=2 height=2 fontsize=50");
     GA.SetDefaultArcAttrib("color=black arrowhead=none fontcolor=black style=invis fontsize=10");
 
     ArcVector used_arcs;// save used arcs to avoid arc duplication inside interation
@@ -153,11 +153,11 @@ void Problem_Instance::view_solution(double LB, double UB, const string &msg, bo
         auto rev_is_orig = rev != INVALID && original[rev];
         if (original[e] || rev_is_orig) e = g.addArc(g.source(e), g.target(e));// duplicate if already exists
         GA.SetColor(e, "red");
-        GA.SetAttrib(e, "style=dashed arrowhead=normal");
+        GA.SetAttrib(e, "style=dashed arrowhead=normal penwidth=5");
         if (nnodes < 100) {
             std::ostringstream oss;
             oss << std::setprecision(ceil(log10(UB / MY_EPS))) << e_weight * MY_EPS;
-            GA.SetLabel(e, oss.str());
+            // GA.SetLabel(e, oss.str());
         }
     }
     auto max_height = 0;
@@ -169,8 +169,8 @@ void Problem_Instance::view_solution(double LB, double UB, const string &msg, bo
     GA.SetLabel("Tree rooted at node " + vname[source] + " of height " + to_string(UB) + ". LB = " + to_string(LB) +
                 "." + msg);
 #else
-    GA.SetLabel("Scheduling starting from node " + vname[source] + " of makespan " + to_string(UB) +
-                ". LB = " + to_string(LB) + "." + msg);
+    /*GA.SetLabel("Scheduling starting from node " + vname[source] + " of makespan " + to_string(UB) +
+                ". LB = " + to_string(LB) + "." + msg);*/
 #endif
     MY_GRAPHLIB_PARAMETERS.graphviz_drawing_program = tsplib ? "neato" : "dot";
     GA.View();
