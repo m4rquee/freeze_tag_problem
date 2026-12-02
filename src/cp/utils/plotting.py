@@ -1,4 +1,5 @@
 from math import ceil
+from pathlib import Path
 
 import numpy as np
 import networkx as nx
@@ -41,7 +42,7 @@ def plot_graph3d(graph, node_coords, node_color='black', edge_color='black', **k
     plt.draw_if_interactive()
 
 
-def plot_solution(layout, space, solution, upper_solution=None, eps=None, file_name=None):
+def plot_solution(layout, space, solution, upper_solution=None, eps=None, filename=None):
     plt.figure(figsize=(10, 6))
     if isinstance(space, GraphDist):
         match layout:
@@ -65,8 +66,10 @@ def plot_solution(layout, space, solution, upper_solution=None, eps=None, file_n
     if eps is not None: plot_grid(eps)
 
     plt.axis('off')
-    if file_name is not None:
-        plt.savefig(file_name, bbox_inches='tight')
+    if filename is not None:
+        output_dir = Path(filename).parent
+        output_dir.mkdir(parents=True, exist_ok=True)
+        plt.savefig(filename, bbox_inches='tight')
     else:
         plt.tight_layout()
         plt.show()

@@ -5,7 +5,7 @@ from src.cp.utils.instance import *
 from src.cp.utils.cli import read_arguments
 from src.cp.utils.plotting import plot_solution
 from src.cp.solving.solvers import get_solution, solve_ftp
-from scripts.bin_tree_gen import generate_unlabeled_binary_trees
+from scripts.bin_tree_gen import generate_trees
 
 
 def run(space, log=True, index=None):
@@ -40,21 +40,30 @@ if __name__ == '__main__':
     # Setup:
     MAX_TIME, TYPE = read_arguments(int, str)
     instance, *args = TYPE.split('-')
+    diff = 0
     if instance == 'all':
         n = int(args[0])
-        trees = generate_unlabeled_binary_trees(n)
+        d = int(args[1]) if len(args) > 1 else 2
+        count = {}
+        trees = generate_trees(n, count, d, True)
+        to_print = 3
         for i, tree in enumerate(trees, start=1):
+            if i % 100 != 0: continue
             space = GraphDist()
             space.init_from_graph(tree)
-            solution, worked = run(space, False, f'{i}')
-            if not worked:
-                plot_solution('dot', space, solution, None, None, f'tree-{n}-{i}.png')
-                plt.close()
-            percentage = i / len(trees)
+            solution, worked, curr_diff = run(space, False, f'{i}')
+            diff = max(diff, curr_diff)
+            percentage = i / count[0]
             if i % 100 == 0: print(f'Solved {i} instances. {percentage * 100:.2f}% done...', end='\r', flush=True)
-        if worked:
-            plot_solution('dot', space, solution, None, None, f'tree-{n}-{i}.png')
-            plt.close()
+            if not worked and to_print:
+                to_print -= 1
+                plot_solution('dot', space, solution, None, None, f'out{d}/err-tree-{n}-{i}.png')
+                plt.close()
+            if diff == 6:
+                plot_solution('dot', space, solution, None, None, f'out{d}/diff-tree-{n}-{i}.png')
+                plt.close()
+                break
+        print('\nMax diff:', diff)
     else:
         space = get_instance(TYPE)
         solution = run(space)

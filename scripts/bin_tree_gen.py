@@ -1,12 +1,28 @@
+from itertools import product
+
 import networkx as nx
-import networkx.algorithms.isomorphism as iso
 
 
-def _single_node_tree():
-    G = nx.DiGraph()
-    G.add_node(0)
-    G.graph['root'] = 0
-    return G
+def partitions(n, l):
+    """
+    Generates all integer partitions of n with size at most l.
+    Each partition is a list of integers in non-increasing order.
+    """
+    if n <= 0: return
+    a = [0] * (n + 1)
+    k = 1
+    a[1] = n
+    while k != 0:
+        x = a[k - 1] + 1
+        y = a[k] - 1
+        k -= 1
+        while x <= y:
+            a[k] = x
+            y -= x
+            k += 1
+        a[k] = x + y
+        if k >= l: continue
+        yield a[:k + 1] + [0] * (l - k - 1)
 
 
 def _relabel_to_range(G):
@@ -25,80 +41,48 @@ def _copy_with_offset(G, offset):
     return H
 
 
-def remove_mirror(tree_list):
-    seen = set()
-    for T in tree_list:
-        for S in seen:
-            isomorphism = iso.rooted_tree_isomorphism(S, S.graph['root'], T, T.graph['root'])
-            if isomorphism: continue
-        seen.add(T)
-        yield T
-
-
-def generate_unlabeled_binary_trees(n):
+def generate_trees(n, count, degree=2, skip=True):
     """
-    Generator for unlabeled rooted binary trees with n nodes.
-
-    Parameters
-    ----------
-    n : int
-        Number of nodes (>=1)
-
-    Yields
-    ------
-    networkx.DiGraph
+    Generate ordered unlabeled rooted trees of max out-degree d with n nodes.
     """
     if n < 1: raise ValueError('n must be >= 1')
 
-    memo = {}
+    memo = {0: [None], 1: [nx.empty_graph(1, create_using=nx.DiGraph)]}
+    memo[1][0].graph['root'] = 0
 
-    def gen_ordered(k):
-        """Generate ordered binary trees with k nodes."""
+    def ordered(k):
+        """Generate ordered unlabeled rooted binary trees with k nodes."""
         if k in memo:
-            for g in memo[k]:
-                yield g
+            yield from memo[k]
             return
 
+        sizes = partitions(k - 1, degree)
         trees = []
-        if k == 1:
-            trees.append(_single_node_tree())
-        else:
-            for left_size in range(k):
-                right_size = k - 1 - left_size
-                if right_size < left_size: break
+        count[k] = 0
 
-                left_trees = [None] if left_size == 0 else list(gen_ordered(left_size))
-                right_trees = [None] if right_size == 0 else list(gen_ordered(right_size))
-
-                for L in left_trees:
-                    for R in right_trees:
-                        G = nx.DiGraph()
-                        G.add_node(0)
-                        next_id = 1
-
-                        if L is not None:
-                            Lc = _copy_with_offset(L, next_id)
-                            next_id += len(L.nodes())
-                            G.update(Lc)
-                            G.add_edge(0, Lc.graph['root'])
-
-                        if R is not None:
-                            Rc = _copy_with_offset(R, next_id)
-                            next_id += len(R.nodes())
-                            G.update(Rc)
-                            G.add_edge(0, Rc.graph['root'])
-
-                        G.graph['root'] = 0
-                        G = _relabel_to_range(G)
-                        trees.append(G)
-
-        memo[k] = trees  # list(remove_mirror(trees))
-        print(f'Generated {len(trees)} trees of size {k}')
+        for size in sizes:
+            sub_trees = [ordered(s) for s in size]
+            for children in product(*sub_trees):
+                G = nx.empty_graph(1, create_using=nx.DiGraph)
+                next_id = 1
+                for child in children:
+                    if child is None: break
+                    H = _copy_with_offset(child, next_id)
+                    next_id += H.number_of_nodes()
+                    G.update(H)
+                    G.add_edge(0, H.graph['root'])
+                G = _relabel_to_range(G)
+                G.graph['root'] = 0
+                trees.append(G)
+        memo[k] = trees
+        count[k] = len(trees)
+        print(f'Generated {count[k]} trees of size {k}')
         yield from trees
 
     ret = []
-    for tree in gen_ordered(n):
-        if tree.degree(0) == 1: continue
-        ret.append(tree)
-    print(f'\nSolving {len(ret)} instances:')
+    for tree in ordered(n):
+        if not skip or any(tree.out_degree(v) == degree for v in tree.nodes()):
+            ret.append(tree)
+    count[0] = len(ret)
+    print(f'\nKept {len(ret)} instances;')
     return ret
