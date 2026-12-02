@@ -5,7 +5,7 @@ from random import sample
 from src.cp.utils.utils import *
 
 
-def read_tsplib_2d_graph(eps=None):
+def read_tsplib_2d_graph(grid_size=None):
     while input() != 'NODE_COORD_SECTION': pass
 
     coords = []
@@ -14,8 +14,8 @@ def read_tsplib_2d_graph(eps=None):
         coord = (float(x), float(y))
         # if coord in coords: continue  # ignore duplicates
         coords.append(coord)
-    if eps is not None:
-        coords, factor = normalize(coords, eps)
+    if grid_size is not None:
+        coords, factor = normalize(coords, grid_size)
         return L2Norm(coords), factor
     return L2Norm(coords)
 

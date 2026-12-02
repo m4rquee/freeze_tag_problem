@@ -111,54 +111,47 @@ def max_cluster_radius(space, centers_names, cluster_map):
     return ret
 
 
-def greedy_solution(source, space):
+def greedy_solution(source, space, *, degrees=None):
     # todo: optimize this function
     if space.n <= 1: return [], 0
+    if degrees is None:
+        degrees = [1 if v == source else 2 for v in range(space.n)]
+    if (len(degrees) != space.n or any(degree < 0 for degree in degrees)
+            or degrees[source] < 1 or sum(degrees) < space.n - 1):
+        raise ValueError('insufficient degree capacity for a spanning tree')
 
-    # Connect the source to the closest node:
-    min_target = None
-    min_arc_weight = float('inf')
-    for v in range(space.n):
-        if v == source: continue
-        aux = space(source, v)
-        if aux < min_arc_weight:
-            min_target = v
-            min_arc_weight = aux
-    node_activation = {source: 0, min_target: min_arc_weight}
-    sol_edges = [(source, min_target)]
-    makespan = min_arc_weight
-
-    # Init the degree map (-1 are not yet border nodes and -2 saturated nodes):
-    degree = {v: -1 for v in range(space.n)}
-    degree[source] = -2
-    degree[min_target] = 0
-
-    border = [min_target]
+    node_activation = {source: 0}
+    sol_edges = []
+    makespan = 0
+    remaining = list(degrees)
+    free_slots = remaining[source]
+    border = [source]
     while len(sol_edges) < space.n - 1:
         min_arc = (None, None)
         min_makespan = float('inf')
+        # Leave a parent slot available until the last vertex is reached.
+        need_parent = free_slots == 1 and len(node_activation) < space.n - 1
         for u in border:
             for v in range(space.n):
-                if v == source or v == u: continue
-                if degree[v] == -1:  # not yet added
-                    aux = node_activation[u] + space(u, v)
-                    if aux < min_makespan:
-                        min_arc = (u, v)
-                        min_makespan = aux
+                if v in node_activation or (need_parent and remaining[v] == 0): continue
+                aux = node_activation[u] + space(u, v)
+                if aux < min_makespan:
+                    min_arc = (u, v)
+                    min_makespan = aux
         u, v = min_arc
         sol_edges.append((u, v))
         node_activation[v] = min_makespan
         makespan = max(makespan, min_makespan)
-        degree[u] += 1
-        if degree[u] == 3 - (u != source):
+        remaining[u] -= 1
+        free_slots += remaining[v] - 1
+        if remaining[u] == 0:
             border.remove(u)
-        degree[v] = 0
-        border.append(v)
+        if remaining[v] > 0:
+            border.append(v)
     return sol_edges, makespan
 
 
-def normalize(coords, eps):
-    grid_dim = ceil(1.0 / eps)
+def normalize(coords, grid_dim):
     xs, ys = zip(*coords)  # gather all points x and y coordinates
 
     # Stick the bounding box corner to the origin:
@@ -168,13 +161,12 @@ def normalize(coords, eps):
     ys = [-min_y_coord + y for y in ys]
     bounding_box_size = 1.01 * max(*xs, *ys)  # add 1% to avoid boundary points
 
-    # Resize the points to fit in a ceil(1 / eps) x ceil(1 / eps) square:
-    factor = grid_dim / bounding_box_size
+    # Resize the points to fit in the square grid:
+    factor = grid_dim / bounding_box_size if bounding_box_size > 0 else 1
     return [(factor * x, factor * y) for x, y in zip(xs, ys)], factor
 
 
-def discretize(coords, eps):  # the source is assumed to be the last node
-    grid_dim = ceil(1.0 / eps)
+def discretize(coords, grid_dim):
     grid = [[[] for _ in range(grid_dim)] for _ in range(grid_dim)]
 
     source = 0

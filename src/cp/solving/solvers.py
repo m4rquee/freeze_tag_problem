@@ -1,6 +1,6 @@
 from ortools.sat.python import cp_model
 
-from src.cp.solving.ftp_compact import compact_time_bounds, filter_parent_arcs
+from src.cp.solving.ftp_compact import compact_degree_bounds, compact_time_bounds, filter_parent_arcs
 from src.cp.solving.ftp_cuts import add_ftp_extended_cuts
 from src.cp.utils.utils import *
 
@@ -85,14 +85,31 @@ def solve_ftp(names, dist, max_time, lb, ub, log=False, init_sol=None, *, extend
 
 
 def solve_ftp_compact(names, dist, max_time, lb, ub, log=False, init_sol=None, *, extended_cuts=True):
+    degrees = [1] + [2] * (len(names) - 1)
+    return solve_bdmhst_compact(names, dist, degrees, max_time, lb, ub, log, init_sol,
+                                extended_cuts=extended_cuts)
+
+
+def solve_bdmhst_compact(names, dist, degrees, max_time, lb, ub, log=False, init_sol=None, *, extended_cuts=None):
     n = len(names)
     source = 0
     if n == 0:
         raise ValueError('the instance must contain a root')
+    degrees = list(degrees)
+    if len(degrees) != n or any(degree < 0 for degree in degrees):
+        raise ValueError('the instance must have one nonnegative degree bound per node')
+    ftp_degrees = degrees == [1] + [2] * (n - 1)
+    if extended_cuts is None:
+        extended_cuts = ftp_degrees
+    if extended_cuts and not ftp_degrees:
+        raise ValueError('FTP extended cuts require root capacity one and nonroot capacity two')
 
     weights = [[dist(u, v) if u != v else 0 for v in range(n)] for u in range(n)]
-    bounds, makespan_bounds, candidates = compact_time_bounds(weights, ub)
-    candidates = filter_parent_arcs(n, candidates)
+    if ftp_degrees:
+        bounds, makespan_bounds, candidates = compact_time_bounds(weights, ub)
+    else:
+        earliest, candidates = compact_degree_bounds(weights, ub, degrees)
+    candidates = filter_parent_arcs(n, candidates, degrees)
     feasible_domains = candidates is not None and max(0, lb) <= ub
 
     # Model creation:
@@ -104,11 +121,14 @@ def solve_ftp_compact(names, dist, max_time, lb, ub, log=False, init_sol=None, *
         d_v += [model.NewIntVar(0, 0, f'd_{name}') for name in names[1:]]
         depth = model.NewIntVar(0, 0, 'depth')
     else:
-        first_children = [v for u, v in candidates if u == source]
-        lower = max(lb, min((makespan_bounds[r] for r in first_children), default=0))
+        if ftp_degrees:
+            first_children = [v for u, v in candidates if u == source]
+            earliest = [0] + [min(bounds[r][v] for r in first_children) for v in range(1, n)]
+            lower = max(lb, min((makespan_bounds[r] for r in first_children), default=0))
+        else:
+            lower = max(lb, max(earliest))
         depth = model.NewIntVar(lower, ub, 'depth')
-        d_v += [model.NewIntVar(min(bounds[r][v] for r in first_children), ub, f'd_{names[v]}')
-                for v in range(1, n)]
+        d_v += [model.NewIntVar(earliest[v], ub, f'd_{names[v]}') for v in range(1, n)]
         order = None
         if any(weights[u][v] == 0 for u, v in candidates):
             order = [0] + [model.NewIntVar(1, n - 1, f'order_{name}') for name in names[1:]]
@@ -126,13 +146,17 @@ def solve_ftp_compact(names, dist, max_time, lb, ub, log=False, init_sol=None, *
             if weights[u][v] == 0:
                 model.Add(order[u] < order[v]).OnlyEnforceIf(arc)
 
-        if n > 1:
+        if n > 1 and degrees[source] == 1:
             model.AddExactlyOne(outgoing[source])
+        elif n > 1:
+            model.AddLinearConstraint(sum(outgoing[source]), 1, degrees[source])
+        if n > 1 and ftp_degrees:
             model.Add(depth >= sum(makespan_bounds[r] * x_e[source][r] for r in first_children))
         for v in range(1, n):
             model.AddExactlyOne(incoming[v])
-            model.Add(sum(outgoing[v]) <= 2)
-            model.Add(d_v[v] >= sum(bounds[r][v] * x_e[source][r] for r in first_children))
+            model.Add(sum(outgoing[v]) <= degrees[v])
+            if ftp_degrees:
+                model.Add(d_v[v] >= sum(bounds[r][v] * x_e[source][r] for r in first_children))
         model.AddMaxEquality(depth, d_v)
 
         leaves = add_ftp_extended_cuts(model, n, arcs) if extended_cuts else []
@@ -143,8 +167,8 @@ def solve_ftp_compact(names, dist, max_time, lb, ub, log=False, init_sol=None, *
             tree.add_nodes_from(range(n))
             tree.add_edges_from(init_sol)
             if (all(edge in arcs for edge in tree.edges) and nx.is_arborescence(tree)
-                    and tree.in_degree(source) == 0 and tree.out_degree(source) <= 1
-                    and all(tree.out_degree(v) <= 2 for v in range(1, n))):
+                    and tree.in_degree(source) == 0
+                    and all(tree.out_degree(v) <= degrees[v] for v in range(n))):
                 nx.set_edge_attributes(tree, {(u, v): weights[u][v] for u, v in tree.edges}, 'weight')
                 times = nx.single_source_dijkstra_path_length(tree, source)
                 makespan = max(times.values())
@@ -173,7 +197,7 @@ def solve_ftp_compact(names, dist, max_time, lb, ub, log=False, init_sol=None, *
     return BDMHST(source, ub, status, model, solver, depth, d_v, x_e)
 
 
-def solve_ftp_inner(sol_edges, d_tree, source, dist, cluster_map, max_time):
+def solve_ftp_inner(sol_edges, d_tree, source, dist, cluster_map, max_time, *, compact=False):
     cluster = cluster_map[source]  # current cluster
     source_father = next(d_tree.predecessors(source), None)  # the father of this cluster's representative
 
@@ -181,7 +205,7 @@ def solve_ftp_inner(sol_edges, d_tree, source, dist, cluster_map, max_time):
     leaves = []
     for child_cell_representative in d_tree.neighbors(source):
         child_cell = cluster_map[child_cell_representative]
-        rep, max_time = solve_ftp_inner(sol_edges, d_tree, child_cell[0], dist, cluster_map, max_time)
+        rep, max_time = solve_ftp_inner(sol_edges, d_tree, child_cell[0], dist, cluster_map, max_time, compact=compact)
         leaves.append(rep)  # save the new dynamically chosen representative
 
     cell_names = cluster + leaves
@@ -194,20 +218,22 @@ def solve_ftp_inner(sol_edges, d_tree, source, dist, cluster_map, max_time):
     degrees.insert(0, 1)
     n = len(cell_names)
 
-    p = 100.0 * len(sol_edges) / (len(dist) - 1)
+    p = 100.0 * len(sol_edges) / max(1, len(dist) - 1)
     print(f'Solving inner cluster with {n} points - {p:.2f}% done with {max_time:.1f}s remaining...', end='\r')
 
     # Solve the sub-problem:
     local_dist = dist[cell_names]
 
-    source_radius = radius(0, local_dist)
-    min_edge = min_dist(local_dist)
-    LB = min_edge * ceil(log2(n))
-    cell_sol_edges, UB = greedy_solution(0, local_dist)  # it is not yet valid because there are fixed leaves
-    UB += 2 * source_radius  # account for the leaves by adding a relocation cost
-
-    bdmhst = solve_bdmhst(cell_names, local_dist, degrees, max_time, LB, UB, 0, False, 'Freeze-Tag Problem', 0,
-        cell_sol_edges)
+    if compact:
+        cell_sol_edges, UB = greedy_solution(0, local_dist, degrees=degrees)
+        bdmhst = solve_bdmhst_compact(cell_names, local_dist, degrees, max_time, 0, UB, init_sol=cell_sol_edges)
+    else:
+        source_radius = radius(0, local_dist)
+        LB = min_dist(local_dist) * ceil(log2(n)) if n > 1 else 0
+        cell_sol_edges, UB = greedy_solution(0, local_dist)  # fixed leaves can make this hint infeasible
+        UB += 2 * source_radius  # account for the leaves by adding a relocation cost
+        bdmhst = solve_bdmhst(cell_names, local_dist, degrees, max_time, LB, UB, 0, False, 'Freeze-Tag Problem', 0,
+                              cell_sol_edges)
     status = bdmhst.status == cp_model.FEASIBLE or bdmhst.status == cp_model.OPTIMAL
     max_time -= bdmhst.solver.WallTime()
     if not status:

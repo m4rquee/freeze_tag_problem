@@ -1,5 +1,3 @@
-from math import ceil
-
 import numpy as np
 import networkx as nx
 from matplotlib import pyplot as plt
@@ -10,9 +8,8 @@ def plot_graph(graph, node_coords, node_color='black', edge_color='black', **kwd
     nx.draw(graph, pos=node_coords, node_color=node_color, edge_color=edge_color, **kwds)
 
 
-def plot_grid(eps):
-    num_cells = ceil(1 / eps)
-    for i in range(num_cells + 1):
+def plot_grid(grid_size):
+    for i in range(grid_size + 1):
         plt.axvline(x=i, linestyle='--', color='gray', alpha=0.5)
         plt.axhline(y=i, linestyle='--', color='gray', alpha=0.5)
 
@@ -38,7 +35,7 @@ def plot_graph3d(graph, node_coords, node_color='black', edge_color='black', **k
     plt.draw_if_interactive()
 
 
-def plot_solution(layout, space, solution, upper_solution=None, eps=None):
+def plot_solution(layout, space, solution, upper_solution=None, grid_size=None):
     plt.figure(figsize=(10, 6))
     if isinstance(space, GraphDist):
         if layout == 'spring':
@@ -58,7 +55,7 @@ def plot_solution(layout, space, solution, upper_solution=None, eps=None):
         plot_graph(upper_solution.tree, coords_dict, upper_solution.node_colors, 'red', style='dotted',
                    node_size=10, connectionstyle='arc3,rad=0.1')
 
-    if eps is not None: plot_grid(eps)
+    if grid_size is not None: plot_grid(grid_size)
 
     plt.gca().set_aspect('equal', adjustable='box')
     plt.show()
