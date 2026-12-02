@@ -1,5 +1,6 @@
 from ortools.sat.python import cp_model
 
+from src.cp.solving.ftp_compact import compact_time_bounds, filter_parent_arcs
 from src.cp.solving.ftp_cuts import add_ftp_extended_cuts
 from src.cp.utils.utils import *
 
@@ -81,6 +82,95 @@ def solve_ftp(names, dist, max_time, lb, ub, log=False, init_sol=None, *, extend
     degrees = [1] + (len(names) - 1) * [2]
     return solve_bdmhst(names, dist, degrees, max_time, lb, ub, log=log, name='Freeze-Tag Problem',
                        init_sol=init_sol, extended_cuts=extended_cuts, workers=16)
+
+
+def solve_ftp_compact(names, dist, max_time, lb, ub, log=False, init_sol=None, *, extended_cuts=True):
+    n = len(names)
+    source = 0
+    if n == 0:
+        raise ValueError('the instance must contain a root')
+
+    weights = [[dist(u, v) if u != v else 0 for v in range(n)] for u in range(n)]
+    bounds, makespan_bounds, candidates = compact_time_bounds(weights, ub)
+    candidates = filter_parent_arcs(n, candidates)
+    feasible_domains = candidates is not None and max(0, lb) <= ub
+
+    # Model creation:
+    model = cp_model.CpModel()
+    d_v = [model.NewIntVar(0, 0, f'd_{names[source]}')]
+    x_e = [[0] * n for _ in range(n)]
+    if not feasible_domains:
+        model.AddBoolOr([])
+        d_v += [model.NewIntVar(0, 0, f'd_{name}') for name in names[1:]]
+        depth = model.NewIntVar(0, 0, 'depth')
+    else:
+        first_children = [v for u, v in candidates if u == source]
+        lower = max(lb, min((makespan_bounds[r] for r in first_children), default=0))
+        depth = model.NewIntVar(lower, ub, 'depth')
+        d_v += [model.NewIntVar(min(bounds[r][v] for r in first_children), ub, f'd_{names[v]}')
+                for v in range(1, n)]
+        order = None
+        if any(weights[u][v] == 0 for u, v in candidates):
+            order = [0] + [model.NewIntVar(1, n - 1, f'order_{name}') for name in names[1:]]
+
+        # A selected arc joins successive awakenings with exactly its travel time.
+        arcs = {}
+        outgoing = [[] for _ in range(n)]
+        incoming = [[] for _ in range(n)]
+        for u, v in candidates:
+            arc = model.NewBoolVar(f'x_({names[u]},{names[v]})')
+            arcs[u, v] = x_e[u][v] = arc
+            outgoing[u].append(arc)
+            incoming[v].append(arc)
+            model.Add(d_v[v] == d_v[u] + weights[u][v]).OnlyEnforceIf(arc)
+            if weights[u][v] == 0:
+                model.Add(order[u] < order[v]).OnlyEnforceIf(arc)
+
+        if n > 1:
+            model.AddExactlyOne(outgoing[source])
+            model.Add(depth >= sum(makespan_bounds[r] * x_e[source][r] for r in first_children))
+        for v in range(1, n):
+            model.AddExactlyOne(incoming[v])
+            model.Add(sum(outgoing[v]) <= 2)
+            model.Add(d_v[v] >= sum(bounds[r][v] * x_e[source][r] for r in first_children))
+        model.AddMaxEquality(depth, d_v)
+
+        leaves = add_ftp_extended_cuts(model, n, arcs) if extended_cuts else []
+
+        # Hint a full feasible awakening tree, including its activation times.
+        if init_sol is not None:
+            tree = nx.DiGraph()
+            tree.add_nodes_from(range(n))
+            tree.add_edges_from(init_sol)
+            if (all(edge in arcs for edge in tree.edges) and nx.is_arborescence(tree)
+                    and tree.in_degree(source) == 0 and tree.out_degree(source) <= 1
+                    and all(tree.out_degree(v) <= 2 for v in range(1, n))):
+                nx.set_edge_attributes(tree, {(u, v): weights[u][v] for u, v in tree.edges}, 'weight')
+                times = nx.single_source_dijkstra_path_length(tree, source)
+                makespan = max(times.values())
+                if lower <= makespan <= ub:
+                    model.AddHint(depth, makespan)
+                    for (u, v), arc in arcs.items():
+                        model.AddHint(arc, tree.has_edge(u, v))
+                    for v in range(n):
+                        model.AddHint(d_v[v], times[v])
+                    if order is not None:
+                        for v, hops in nx.single_source_shortest_path_length(tree, source).items():
+                            if v != source:
+                                model.AddHint(order[v], hops)
+                    for v, leaf in enumerate(leaves):
+                        model.AddHint(leaf, tree.out_degree(v) == 0)
+
+    # Creates a solver and solves the model:
+    model.Minimize(depth)
+    solver = cp_model.CpSolver()
+    solver.parameters.num_search_workers = 16
+    solver.parameters.max_time_in_seconds = max_time
+    solver.parameters.log_search_progress = log
+    solver.parameters.name = 'Compact Freeze-Tag Problem'
+    status = solver.Solve(model)
+
+    return BDMHST(source, ub, status, model, solver, depth, d_v, x_e)
 
 
 def solve_ftp_inner(sol_edges, d_tree, source, dist, cluster_map, max_time):
@@ -166,15 +256,15 @@ def gap_percentage(upper, lower):
 def get_solution(space, bdmhst):
     print('Full FTP solution:')
     depth = bdmhst.solver.Value(bdmhst.depth)
-    print(f'  solution makespan: {DELTA * depth:.2f}')
+    print(f'  solution makespan: {space.delta * depth:.2f}')
     lb = bdmhst.solver.BestObjectiveBound()
     print(f'  gap: {gap_percentage(depth, lb):.2f}%')
     print(f'  greedy gap: {gap_percentage(bdmhst.UB, lb):.2f}%')
     print(f'  d_v: (', end='')
     for v in range(space.n - 1):
         depth_v = bdmhst.solver.Value(bdmhst.d_v[v])
-        print(f'{DELTA * depth_v:.2f}', end=', ')
-    print(f'{DELTA * bdmhst.solver.Value(bdmhst.d_v[-1])})')
+        print(f'{space.delta * depth_v:.2f}', end=', ')
+    print(f'{space.delta * bdmhst.solver.Value(bdmhst.d_v[-1])})')
 
     print('  edges: ', end='')
     sol_edges = []

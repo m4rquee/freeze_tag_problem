@@ -42,8 +42,9 @@ class L2Norm(MetricSpace):
 
 
 class GraphDist(MetricSpace):
-    def __init__(self, delta=DELTA):
-        super().__init__(None, None, delta)
+    def __init__(self, delta=None):
+        super().__init__(None, None, DELTA if delta is None else delta)
+        self._fixed_delta = delta
 
     def __init_base__(self, n):
         self.n = n
@@ -58,6 +59,10 @@ class GraphDist(MetricSpace):
         self.__init_base__(n)
         self.original_graph = nx.empty_graph(n)  # create an empty graph first to preserve node order
         self.original_graph.add_edges_from(edges)
+        if self._fixed_delta is None:
+            # Unweighted edges (implicit or explicit) already have integer costs.
+            self.delta = 1 if all(data.get('weight', 1) == 1
+                                  for _, _, data in self.original_graph.edges(data=True)) else DELTA
         self.graph = metric_closure(self.original_graph)
 
     def init_from_graph(self, graph):

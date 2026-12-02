@@ -42,7 +42,7 @@ if d_bdmhst.status != cp_model.FEASIBLE and d_bdmhst.status != cp_model.OPTIMAL:
 print('Upper level discretized BDMHST solution:')
 d_depth = d_bdmhst.solver.Value(d_bdmhst.depth)
 print(f'  number of nodes: {d_n}')
-print(f'  solution height: {DELTA * d_depth:.2f}')
+print(f'  solution height: {d_space.delta * d_depth:.2f}')
 
 d_sol_edges = []
 for u in range(d_n):
@@ -75,11 +75,11 @@ print('\nFreeze-Tag solution:')
 print(f'  number of nodes  : {space.n}')
 if isinstance(space, GraphDist):
     print('  number of edges  :', space.original_graph.number_of_edges())
-print(f'  solution makespan: {DELTA * makespan:.2f}')
-print(f'  source radius    : {DELTA * source_radius:.2f}')
-print(f'  max cluster size : {DELTA * biggest_cell:.2f}')
-print(f'  d_lower bound    : {DELTA * d_lb:.2f}')
-print(f'  final lb bound   : {DELTA * lb:.2f}')
+print(f'  solution makespan: {space.delta * makespan:.2f}')
+print(f'  source radius    : {space.delta * source_radius:.2f}')
+print(f'  max cluster size : {space.delta * biggest_cell:.2f}')
+print(f'  d_lower bound    : {space.delta * d_lb:.2f}')
+print(f'  final lb bound   : {space.delta * lb:.2f}')
 print(f'  gap              : {100 * (makespan - lb) / lb:.2f}%')
 print(f'  greedy gap       : {100 * (UB - lb) / lb:.2f}%')
 print(f'  hop depth        : {hop_depth}')

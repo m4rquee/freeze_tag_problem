@@ -18,12 +18,12 @@ print('\tSource =', source)
 sol_edges, makespan = greedy_solution(source, space)
 
 print('\nGreedy FTP solution:')
-print(f'\tsolution makespan: {DELTA * makespan:.2f}')
+print(f'\tsolution makespan: {space.delta * makespan:.2f}')
 tree = nx.DiGraph(sol_edges)
 hop_depth = calc_depth(source, tree)
 print(f'\thop depth: {hop_depth}')
 source_radius = radius(source, space)
-print(f'\tsource radius: {DELTA * source_radius:.2f}')
+print(f'\tsource radius: {space.delta * source_radius:.2f}')
 print(f'\tgap: {100 * (makespan - source_radius) / source_radius:.2f}%')
 
 # Solution plotting:
